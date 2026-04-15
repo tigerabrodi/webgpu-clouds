@@ -11,10 +11,15 @@ import {
   PROCEDURAL_DEMO_BOUNDS,
   PROCEDURAL_DEMO_CLOUDS,
 } from '@/clouds/shaders/demo'
+import {
+  DEMO_CAMERA_FORWARD_SCALE,
+  DEMO_CAMERA_LOOK_AT,
+  DEMO_CAMERA_ORIGIN,
+} from '@/clouds/shaders/demo-camera'
 import type { CloudUniforms } from '@/clouds/uniforms'
 import {
+  abs,
   Break,
-  Continue,
   Fn,
   If,
   Loop,
@@ -45,8 +50,7 @@ import {
 } from 'three/tsl'
 import * as THREE from 'three/webgpu'
 
-const CLOUD_STEPS_MIN = 16
-const CLOUD_STEPS_MAX = 128
+const CLOUD_STEPS_MAX = 96
 const CLOUD_LIGHT_STEPS = 12
 const CLOUD_FALLOFF = 25
 const CLOUD_BASE_STRENGTH = 0.8
@@ -112,6 +116,14 @@ export class CloudMarcher {
     void this._renderer.compute(this._computeNode)
   }
 
+  async computeAsync(): Promise<void> {
+    if (!this._computeNode) {
+      this._computeNode = this.createComputeNode()
+    }
+
+    await this._renderer.computeAsync(this._computeNode)
+  }
+
   private createComputeNode(): THREE.ComputeNode {
     const outputWidth = CloudMarcher.getOutputWidth(this._viewportWidth)
     const outputHeight = CloudMarcher.getOutputHeight(this._viewportHeight)
@@ -130,6 +142,7 @@ export class CloudMarcher {
     )
     const extinctionColor = vec3(0.8, 0.8, 1.0)
     const motionAmount = float(this._uniforms.demoMotion)
+    const debugCloudIndex = float(this._uniforms.debugCloudIndex)
     const cloudWrapSpan = DEMO_CLOUD_WRAP_MAX_X - DEMO_CLOUD_WRAP_MIN_X
 
     const rotateLocalPositionXZ = (
@@ -218,37 +231,6 @@ export class CloudMarcher {
       )
 
       return sdf
-    })
-
-    const sampleSceneCloudSdf = Fn<
-      {
-        currentTime: ReturnType<typeof float>
-        worldPosition: ReturnType<typeof vec3>
-      },
-      ReturnType<typeof float>
-    >(({ currentTime, worldPosition }) => {
-      const sceneSdf = float(CLOUD_WORLD_HALF_SIZE * 3.0).toVar()
-
-      for (const cloud of PROCEDURAL_DEMO_CLOUDS) {
-        const cloudCenter = sampleDemoCloudCenter(currentTime, cloud).toVar()
-        const localPosition = worldPosition
-          .sub(cloudCenter)
-          .div(cloud.scale)
-          .toVar()
-        const rotatedLocalPosition = rotateLocalPositionXZ(
-          localPosition,
-          float(-cloud.yaw)
-        ).toVar()
-        const cloudSdf = sampleLocalCloudSdf({
-          localPosition: rotatedLocalPosition,
-        })
-          .mul(cloud.scale)
-          .toVar()
-
-        sceneSdf.assign(min(sceneSdf, cloudSdf))
-      }
-
-      return sceneSdf
     })
 
     const sampleSingleCloudExtinction = Fn<
@@ -371,27 +353,39 @@ export class CloudMarcher {
     >(({ cameraOrigin, currentTime, worldPosition }) => {
       const sceneCloud = float(0.0).toVar()
 
-      for (const cloud of PROCEDURAL_DEMO_CLOUDS) {
-        const cloudCenter = sampleDemoCloudCenter(currentTime, cloud).toVar()
-        const cloudExtinction = sampleSingleCloudExtinction({
-          cameraOrigin,
-          cloudCenter,
-          cloudNoiseOffset: vec3(
-            cloud.noiseOffset[0],
-            cloud.noiseOffset[1],
-            cloud.noiseOffset[2]
-          ),
-          cloudScale: float(cloud.scale),
-          cloudYaw: float(cloud.yaw),
-          worldPosition,
-        }).toVar()
+      for (const [cloudIndex, cloud] of PROCEDURAL_DEMO_CLOUDS.entries()) {
+        If(
+          debugCloudIndex
+            .lessThan(0.0)
+            .or(abs(debugCloudIndex.sub(cloudIndex)).lessThan(0.25)),
+          () => {
+            const cloudCenter = sampleDemoCloudCenter(
+              currentTime,
+              cloud
+            ).toVar()
+            const cloudExtinction = sampleSingleCloudExtinction({
+              cameraOrigin,
+              cloudCenter,
+              cloudNoiseOffset: vec3(
+                cloud.noiseOffset[0],
+                cloud.noiseOffset[1],
+                cloud.noiseOffset[2]
+              ),
+              cloudScale: float(cloud.scale),
+              cloudYaw: float(cloud.yaw),
+              worldPosition,
+            }).toVar()
 
-        sceneCloud.assign(
-          float(1.0)
-            .sub(
-              float(1.0).sub(sceneCloud).mul(float(1.0).sub(cloudExtinction))
+            sceneCloud.assign(
+              float(1.0)
+                .sub(
+                  float(1.0)
+                    .sub(sceneCloud)
+                    .mul(float(1.0).sub(cloudExtinction))
+                )
+                .saturate()
             )
-            .saturate()
+          }
         )
       }
 
@@ -548,8 +542,16 @@ export class CloudMarcher {
           const sunDirection = vec3(this._uniforms.lightDirection)
             .normalize()
             .toVar()
-          const cameraOrigin = vec3(118.0, 96.0, -520.0).toVar()
-          const rayLookAt = vec3(208.0, 34.0, 18.0).toVar()
+          const cameraOrigin = vec3(
+            DEMO_CAMERA_ORIGIN[0],
+            DEMO_CAMERA_ORIGIN[1],
+            DEMO_CAMERA_ORIGIN[2]
+          ).toVar()
+          const rayLookAt = vec3(
+            DEMO_CAMERA_LOOK_AT[0],
+            DEMO_CAMERA_LOOK_AT[1],
+            DEMO_CAMERA_LOOK_AT[2]
+          ).toVar()
           const forward = rayLookAt.sub(cameraOrigin).normalize().toVar()
           const right = cross(forward, vec3(0.0, 1.0, 0.0))
             .normalize()
@@ -563,7 +565,7 @@ export class CloudMarcher {
           const cameraDirection = right
             .mul(rayCoord.x)
             .add(up.mul(rayCoord.y))
-            .add(forward.mul(1.46))
+            .add(forward.mul(DEMO_CAMERA_FORWARD_SCALE))
             .normalize()
             .toVar()
 
@@ -599,12 +601,10 @@ export class CloudMarcher {
             ).toVar()
             const mu = dot(cameraDirection, sunDirection).toVar()
             const distNearToFar = tFar.sub(tNear).toVar()
-            const lqStepLength = distNearToFar.div(CLOUD_STEPS_MIN).toVar()
-            const hqStepLength = lqStepLength.div(CLOUD_STEPS_MIN).toVar()
+            const stepLength = distNearToFar.div(CLOUD_STEPS_MAX).toVar()
             const ambient = vec3(AMBIENT_STRENGTH).toVar()
             const sunLight = vec3(1.0).mul(CLOUD_LIGHT_MULTIPLIER).toVar()
-            const distTravelled = tNear.toVar()
-            const hqMarcherCountdown = int(0).toVar()
+            const distTravelled = tNear.add(stepLength.mul(jitter)).toVar()
 
             Loop(
               {
@@ -621,87 +621,49 @@ export class CloudMarcher {
                 const samplePos = cameraOrigin
                   .add(cameraDirection.mul(distTravelled))
                   .toVar()
-                const cloudMapSdfSample = sampleSceneCloudSdf({
+                const extinction = sampleSceneCloudExtinction({
+                  cameraOrigin,
                   currentTime,
                   worldPosition: samplePos,
                 }).toVar()
-                const currentStepLength = max(
-                  cloudMapSdfSample,
-                  hqStepLength
-                ).toVar()
 
-                If(hqMarcherCountdown.lessThanEqual(0), () => {
-                  If(cloudMapSdfSample.lessThan(hqStepLength), () => {
-                    hqMarcherCountdown.assign(CLOUD_STEPS_MIN)
-                    distTravelled.addAssign(hqStepLength.mul(jitter))
-                  }).Else(() => {
-                    distTravelled.addAssign(currentStepLength)
-                    Continue()
+                If(extinction.greaterThan(0.01), () => {
+                  const lightEnergy = calculateLightEnergy({
+                    cameraOrigin,
+                    currentTime,
+                    maxDistance: float(50.0),
+                    mu,
+                    sunDirection,
+                    worldPosition: samplePos,
+                  }).toVar()
+                  const luminance = ambient
+                    .add(sunLight.mul(lightEnergy))
+                    .toVar()
+                  const stepTransmittance = vec3(
+                    exp(
+                      extinctionColor.x.mul(extinction).mul(stepLength).negate()
+                    ),
+                    exp(
+                      extinctionColor.y.mul(extinction).mul(stepLength).negate()
+                    ),
+                    exp(
+                      extinctionColor.z.mul(extinction).mul(stepLength).negate()
+                    )
+                  ).toVar()
+                  const integratedScattering = luminance
+                    .mul(vec3(1.0).sub(stepTransmittance))
+                    .toVar()
+
+                  scattering.addAssign(transmittance.mul(integratedScattering))
+                  transmittance.mulAssign(stepTransmittance)
+
+                  If(length(transmittance).lessThanEqual(0.01), () => {
+                    transmittance.assign(vec3(0.0))
+                    Break()
                   })
                 })
 
-                If(hqMarcherCountdown.greaterThan(0), () => {
-                  hqMarcherCountdown.subAssign(1)
-
-                  If(cloudMapSdfSample.lessThan(0.0), () => {
-                    hqMarcherCountdown.assign(CLOUD_STEPS_MIN)
-
-                    const extinction = sampleSceneCloudExtinction({
-                      cameraOrigin,
-                      currentTime,
-                      worldPosition: samplePos,
-                    }).toVar()
-
-                    If(extinction.greaterThan(0.01), () => {
-                      const lightEnergy = calculateLightEnergy({
-                        cameraOrigin,
-                        currentTime,
-                        maxDistance: float(50.0),
-                        mu,
-                        sunDirection,
-                        worldPosition: samplePos,
-                      }).toVar()
-                      const luminance = ambient
-                        .add(sunLight.mul(lightEnergy))
-                        .toVar()
-                      const stepTransmittance = vec3(
-                        exp(
-                          extinctionColor.x
-                            .mul(extinction)
-                            .mul(hqStepLength)
-                            .negate()
-                        ),
-                        exp(
-                          extinctionColor.y
-                            .mul(extinction)
-                            .mul(hqStepLength)
-                            .negate()
-                        ),
-                        exp(
-                          extinctionColor.z
-                            .mul(extinction)
-                            .mul(hqStepLength)
-                            .negate()
-                        )
-                      ).toVar()
-                      const integratedScattering = luminance
-                        .mul(vec3(1.0).sub(stepTransmittance))
-                        .toVar()
-
-                      scattering.addAssign(
-                        transmittance.mul(integratedScattering)
-                      )
-                      transmittance.mulAssign(stepTransmittance)
-
-                      If(length(transmittance).lessThanEqual(0.01), () => {
-                        transmittance.assign(vec3(0.0))
-                        Break()
-                      })
-                    })
-                  })
-
-                  distTravelled.addAssign(hqStepLength)
-                })
+                distTravelled.addAssign(stepLength)
               }
             )
 

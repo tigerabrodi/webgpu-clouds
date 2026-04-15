@@ -11,78 +11,58 @@ export interface ProceduralDemoCloud {
   yaw: number
 }
 
-export const DEMO_CLOUD_WRAP_MIN_X = -120
-export const DEMO_CLOUD_WRAP_MAX_X = 460
+export const DEMO_CLOUD_WRAP_MIN_X = -140
+export const DEMO_CLOUD_WRAP_MAX_X = 620
 
 export const PROCEDURAL_DEMO_CLOUDS: Array<ProceduralDemoCloud> = [
   {
-    anchor: [-72, 22, -28],
+    anchor: [-96, 22, -28],
     bob: [2, 10],
     noiseOffset: [0, 0, 0],
     phase: 0.35,
     scale: 0.78,
     speed: 0.06,
-    velocityX: 6.2,
+    velocityX: 5.2,
     yaw: -0.35,
   },
   {
-    anchor: [48, 30, 4],
+    anchor: [56, 30, 4],
     bob: [3, 10],
     noiseOffset: [37, 11, 19],
     phase: 1.7,
     scale: 0.88,
     speed: 0.05,
-    velocityX: 5.1,
+    velocityX: 5.2,
     yaw: 0.18,
   },
   {
-    anchor: [170, 24, -14],
+    anchor: [208, 24, -14],
     bob: [3, 11],
     noiseOffset: [71, 23, 41],
     phase: 2.45,
     scale: 1.04,
     speed: 0.07,
-    velocityX: 4.7,
+    velocityX: 5.2,
     yaw: 0.72,
   },
   {
-    anchor: [302, 28, 10],
+    anchor: [360, 28, 10],
     bob: [3, 10],
     noiseOffset: [19, 57, 13],
     phase: 3.2,
     scale: 0.84,
     speed: 0.06,
-    velocityX: 5.4,
+    velocityX: 5.2,
     yaw: -0.24,
   },
   {
-    anchor: [432, 22, -6],
+    anchor: [512, 22, -6],
     bob: [2, 8],
     noiseOffset: [53, 5, 67],
     phase: 4.1,
     scale: 0.74,
     speed: 0.05,
-    velocityX: 6.6,
-    yaw: 0.94,
-  },
-  {
-    anchor: [136, 66, 52],
-    bob: [2, 8],
-    noiseOffset: [89, 31, 11],
-    phase: 5.4,
-    scale: 0.58,
-    speed: 0.04,
-    velocityX: 3.6,
-    yaw: -0.62,
-  },
-  {
-    anchor: [338, 58, 60],
-    bob: [2, 7],
-    noiseOffset: [11, 73, 29],
-    phase: 6.25,
-    scale: 0.54,
-    speed: 0.04,
-    velocityX: 3.9,
+    velocityX: 5.2,
     yaw: 0.44,
   },
 ]

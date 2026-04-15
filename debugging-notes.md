@@ -98,6 +98,28 @@ That made the shape feel accidental.
 
 I tightened the lobe offsets so the cloud reads as one connected cluster with a stronger silhouette.
 
+## The Seam Bug That Lasted The Longest
+
+One bug looked like a simple scene layout problem at first.
+
+A small upper cloud was overlapping the hero cloud on screen.
+
+That overlap made the vertical band much easier to notice.
+
+I fixed that part by spreading the cloud lane and adding a pure projected layout test.
+
+But the deeper problem was still there.
+
+The old SDF guided jump marcher could skip over cloud volume entirely.
+
+That is why one cloud could show a hard rectangular slice. or disappear when isolated with `soloCloudIndex`.
+
+The real fix was to replace that unstable jump logic with a stable fixed step march through the demo bounds.
+
+The SDF still matters. but now it shapes density instead of controlling the big forward jumps.
+
+That made the hero cloud stable and made solo cloud debug useful again.
+
 ## How I Verified Each Step
 
 I used both tests and browser checks.
@@ -115,6 +137,7 @@ Browser checks.
 4. Verified density `0`.
 5. Verified density `1`.
 6. Verified sun direction changes with `window.__cloudsDebug`.
+7. Verified `soloCloudIndex` still renders a real single cloud after the marcher rewrite.
 
 This mattered because the last bugs were visual pipeline bugs. Not just unit test bugs.
 

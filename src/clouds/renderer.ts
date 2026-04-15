@@ -21,6 +21,7 @@ interface CloudDebugHandle {
       z: number
     }>
     demoMotion: number
+    soloCloudIndex: number
     frame: number
     resolution: { height: number; width: number }
     sunHeight: number
@@ -29,6 +30,7 @@ interface CloudDebugHandle {
   }
   setCloudDensity: (value: number) => void
   setDemoMotion: (value: number) => void
+  setSoloCloudIndex: (value: number) => void
   setSunDirection: (horizontal: number, height: number) => void
 }
 
@@ -52,6 +54,7 @@ export class CloudRenderer {
   private readonly debugState = {
     cloudDensity: 0.74,
     demoMotion: 1,
+    soloCloudIndex: -1,
     sunHeight: 0.32,
     sunHorizontal: -0.42,
   }
@@ -100,7 +103,10 @@ export class CloudRenderer {
     this.timer.reset()
     this.setCloudDensity(this.debugState.cloudDensity)
     this.setDemoMotion(this.debugState.demoMotion)
+    this.setSoloCloudIndex(this.debugState.soloCloudIndex)
     this.applySunDirection(0)
+    await this.cloudMarcher.computeAsync()
+    this.renderer.render(this.composite.scene, this.composite.camera)
     this.attachDebugHandle()
 
     window.addEventListener('resize', this.onResize)
@@ -163,6 +169,14 @@ export class CloudRenderer {
     this.applySunDirection(this.uniforms?.time.value ?? 0)
   }
 
+  setSoloCloudIndex(value: number): void {
+    this.debugState.soloCloudIndex = Math.max(-1, Math.floor(value))
+
+    if (!this.uniforms) return
+
+    this.uniforms.debugCloudIndex.value = this.debugState.soloCloudIndex
+  }
+
   getDebugState(): CloudDebugHandle['getState'] extends () => infer T
     ? T
     : never {
@@ -186,6 +200,7 @@ export class CloudRenderer {
         }
       }),
       demoMotion: this.debugState.demoMotion,
+      soloCloudIndex: this.debugState.soloCloudIndex,
       frame: this.uniforms?.frame.value ?? 0,
       resolution: {
         height: resolution?.y ?? this.container.clientHeight,
@@ -202,6 +217,7 @@ export class CloudRenderer {
       getState: () => this.getDebugState(),
       setCloudDensity: (value) => this.setCloudDensity(value),
       setDemoMotion: (value) => this.setDemoMotion(value),
+      setSoloCloudIndex: (value) => this.setSoloCloudIndex(value),
       setSunDirection: (horizontal, height) =>
         this.setSunDirection(horizontal, height),
     }

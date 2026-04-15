@@ -26,7 +26,7 @@ This texture stores the base cloud shaping noise.
 
 ### Pass 2. 3D Cloud Shape SDF
 
-At startup we generate a `128 x 128 x 32` storage 3D texture for cloud shape.
+At startup we generate a `128 x 128 x 64` storage 3D texture for cloud shape.
 
 This is a signed distance field.
 
@@ -42,8 +42,8 @@ That pass.
 
 1. Builds the camera ray.
 2. Intersects the cloud bounds.
-3. Uses the SDF for empty space skipping.
-4. Samples extinction from the cloud field and noise.
+3. Marches forward with stable fixed steps through the cloud bounds.
+4. Uses the SDF and 3D noise to shape extinction at each sample.
 5. Marches toward the light for shadowing.
 6. Accumulates scattering and transmittance.
 7. Writes the result into a storage texture.
@@ -136,7 +136,7 @@ With the compute path in place we can later add.
 1. Blue noise integration.
 2. Temporal accumulation.
 3. Reprojection.
-4. More aggressive empty space skipping.
+4. Smarter empty space skipping once the stable path is locked in.
 5. Resolution scaling.
 
 Those are much more natural here than in the old preview mesh path.
