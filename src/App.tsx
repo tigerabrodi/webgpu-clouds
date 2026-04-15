@@ -57,12 +57,11 @@ export function App() {
         </p>
 
         <h1 className="mt-3 text-2xl font-semibold tracking-tight text-white/95">
-          Sky baseline.
+          Ray march preview.
         </h1>
 
         <p className="mt-2 text-sm leading-6 text-white/70">
-          Use this panel to push the first visual pass. The real volume passes
-          still come next.
+          This panel drives the live cloud march and the sun direction.
         </p>
 
         <div className="mt-5 space-y-4">

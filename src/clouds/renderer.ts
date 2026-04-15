@@ -1,7 +1,9 @@
-import * as THREE from 'three/webgpu'
-import { Composite } from '@/clouds/composite'
+import { CloudComposite } from '@/clouds/composite'
+import { CloudMarcher } from '@/clouds/compute/cloud-march'
 import { NoiseGenerator } from '@/clouds/compute/noise-generator'
+import { SdfGenerator } from '@/clouds/compute/sdf-generator'
 import { type CloudUniforms, createUniforms } from '@/clouds/uniforms'
+import * as THREE from 'three/webgpu'
 
 interface CloudDebugHandle {
   getState: () => {
@@ -22,22 +24,18 @@ declare global {
   }
 }
 
-/**
- * Orchestrates the full cloud rendering pipeline:
- * 1. Compute: generate 3D Perlin-Worley noise texture (once)
- * 2. Compute: generate SDF cloud field texture (once)
- * 3. Compute: per-frame ray march through volume
- * 4. Fragment: composite clouds over sky with tonemapping
- */
 export class CloudRenderer {
   private renderer: THREE.WebGPURenderer | null = null
-  private container: HTMLElement
+  private readonly container: HTMLElement
   private uniforms: CloudUniforms | null = null
-  private timer = new THREE.Timer()
+  private readonly timer = new THREE.Timer()
   private animationId: number | null = null
-  private composite: Composite | null = null
   private noiseGenerator: NoiseGenerator | null = null
-  private debugState = {
+  private sdfGenerator: SdfGenerator | null = null
+  private cloudMarcher: CloudMarcher | null = null
+  private composite: CloudComposite | null = null
+  private debugHandle: CloudDebugHandle | null = null
+  private readonly debugState = {
     cloudDensity: 0.74,
     sunHeight: 0.32,
     sunHorizontal: -0.42,
@@ -65,8 +63,24 @@ export class CloudRenderer {
       this.container.clientHeight
     )
     this.noiseGenerator = new NoiseGenerator(this.renderer)
+    this.sdfGenerator = new SdfGenerator(this.renderer)
+
     await this.noiseGenerator.generate()
-    this.composite = new Composite(this.uniforms, this.noiseGenerator.texture)
+    await this.sdfGenerator.generate()
+
+    this.cloudMarcher = new CloudMarcher(
+      this.renderer,
+      this.uniforms,
+      this.noiseGenerator.texture,
+      this.sdfGenerator.texture,
+      this.container.clientWidth,
+      this.container.clientHeight
+    )
+    this.composite = new CloudComposite(
+      this.uniforms,
+      this.cloudMarcher.texture
+    )
+
     this.timer.connect(document)
     this.timer.reset()
     this.setCloudDensity(this.debugState.cloudDensity)
@@ -76,16 +90,6 @@ export class CloudRenderer {
     )
     this.attachDebugHandle()
 
-    // TODO: Initialize compute passes and composite
-    // this.noiseGenerator = new NoiseGenerator(this.renderer)
-    // this.sdfGenerator = new SdfGenerator(this.renderer)
-    // this.cloudMarcher = new CloudMarcher(this.renderer, this.uniforms)
-    // this.composite = new Composite(this.renderer, this.uniforms)
-
-    // TODO: Run one-time compute passes
-    // await this.noiseGenerator.generate()
-    // await this.sdfGenerator.generate()
-
     window.addEventListener('resize', this.onResize)
     this.animate()
   }
@@ -93,26 +97,32 @@ export class CloudRenderer {
   private animate = (timestamp?: number): void => {
     this.animationId = requestAnimationFrame(this.animate)
 
-    if (!this.renderer || !this.uniforms) return
+    if (
+      !this.renderer ||
+      !this.uniforms ||
+      !this.cloudMarcher ||
+      !this.composite
+    ) {
+      return
+    }
 
     this.timer.update(timestamp)
-    const elapsed = this.timer.getElapsed()
-    this.uniforms.time.value = elapsed
+    this.uniforms.time.value = this.timer.getElapsed()
     this.uniforms.frame.value += 1
 
-    if (this.composite) {
-      this.renderer.render(this.composite.scene, this.composite.camera)
-    }
+    this.cloudMarcher.compute()
+    this.renderer.render(this.composite.scene, this.composite.camera)
   }
 
   private onResize = (): void => {
-    if (!this.renderer || !this.uniforms) return
+    if (!this.renderer || !this.uniforms || !this.cloudMarcher) return
 
     const width = this.container.clientWidth
     const height = this.container.clientHeight
 
     this.renderer.setSize(width, height)
     this.uniforms.resolution.value.set(width, height)
+    this.cloudMarcher.setSize(width, height)
   }
 
   setCloudDensity(value: number): void {
@@ -151,12 +161,13 @@ export class CloudRenderer {
   }
 
   private attachDebugHandle(): void {
-    window.__cloudsDebug = {
+    this.debugHandle = {
       getState: () => this.getDebugState(),
       setCloudDensity: (value) => this.setCloudDensity(value),
       setSunDirection: (horizontal, height) =>
         this.setSunDirection(horizontal, height),
     }
+    window.__cloudsDebug = this.debugHandle
   }
 
   dispose(): void {
@@ -165,9 +176,11 @@ export class CloudRenderer {
     }
     window.removeEventListener('resize', this.onResize)
     this.timer.dispose()
-    if (window.__cloudsDebug?.getState === this.getDebugState) {
+
+    if (window.__cloudsDebug === this.debugHandle) {
       delete window.__cloudsDebug
     }
+
     this.renderer?.dispose()
 
     if (this.renderer?.domElement.parentElement) {

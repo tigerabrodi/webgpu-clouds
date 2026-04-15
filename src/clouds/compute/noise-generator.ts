@@ -54,6 +54,7 @@ export class NoiseGenerator {
         NoiseGenerator.DEPTH
       )
       this._texture.name = 'CloudNoise3D'
+      this._texture.type = THREE.FloatType
     }
 
     if (!this._computeNode) {
