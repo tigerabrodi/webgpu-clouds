@@ -22,7 +22,7 @@ import * as THREE from 'three/webgpu'
 export class SdfGenerator {
   static readonly WIDTH = 128
   static readonly HEIGHT = 128
-  static readonly DEPTH = 32
+  static readonly DEPTH = 64
   private static readonly WORKGROUP_SIZE = [8, 8, 4]
 
   private readonly _renderer: THREE.WebGPURenderer

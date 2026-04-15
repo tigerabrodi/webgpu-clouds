@@ -8,6 +8,7 @@ export interface ProceduralDemoCloud {
   scale: number
   speed: number
   velocityX: number
+  yaw: number
 }
 
 export const DEMO_CLOUD_WRAP_MIN_X = -120
@@ -22,6 +23,7 @@ export const PROCEDURAL_DEMO_CLOUDS: Array<ProceduralDemoCloud> = [
     scale: 0.78,
     speed: 0.06,
     velocityX: 6.2,
+    yaw: -0.35,
   },
   {
     anchor: [48, 30, 4],
@@ -31,6 +33,7 @@ export const PROCEDURAL_DEMO_CLOUDS: Array<ProceduralDemoCloud> = [
     scale: 0.88,
     speed: 0.05,
     velocityX: 5.1,
+    yaw: 0.18,
   },
   {
     anchor: [170, 24, -14],
@@ -40,6 +43,7 @@ export const PROCEDURAL_DEMO_CLOUDS: Array<ProceduralDemoCloud> = [
     scale: 1.04,
     speed: 0.07,
     velocityX: 4.7,
+    yaw: 0.72,
   },
   {
     anchor: [302, 28, 10],
@@ -49,6 +53,7 @@ export const PROCEDURAL_DEMO_CLOUDS: Array<ProceduralDemoCloud> = [
     scale: 0.84,
     speed: 0.06,
     velocityX: 5.4,
+    yaw: -0.24,
   },
   {
     anchor: [432, 22, -6],
@@ -58,6 +63,7 @@ export const PROCEDURAL_DEMO_CLOUDS: Array<ProceduralDemoCloud> = [
     scale: 0.74,
     speed: 0.05,
     velocityX: 6.6,
+    yaw: 0.94,
   },
   {
     anchor: [136, 66, 52],
@@ -67,6 +73,7 @@ export const PROCEDURAL_DEMO_CLOUDS: Array<ProceduralDemoCloud> = [
     scale: 0.58,
     speed: 0.04,
     velocityX: 3.6,
+    yaw: -0.62,
   },
   {
     anchor: [338, 58, 60],
@@ -76,6 +83,7 @@ export const PROCEDURAL_DEMO_CLOUDS: Array<ProceduralDemoCloud> = [
     scale: 0.54,
     speed: 0.04,
     velocityX: 3.9,
+    yaw: 0.44,
   },
 ]
 
@@ -129,6 +137,13 @@ export function sampleDemoSunDirection(
       motion
 
   return normalizeDirection(horizontal, height, 1)
+}
+
+export function rotateXZ(x: number, z: number, yaw: number): [number, number] {
+  const cosYaw = Math.cos(yaw)
+  const sinYaw = Math.sin(yaw)
+
+  return [x * cosYaw - z * sinYaw, x * sinYaw + z * cosYaw]
 }
 
 function getProceduralDemoBounds() {

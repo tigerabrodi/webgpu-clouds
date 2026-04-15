@@ -3,6 +3,7 @@ import {
   DEMO_CLOUD_WRAP_MAX_X,
   DEMO_CLOUD_WRAP_MIN_X,
   PROCEDURAL_DEMO_CLOUDS,
+  rotateXZ,
   sampleDemoCloudCenter,
   sampleDemoSunDirection,
 } from '@/clouds/shaders/demo'
@@ -32,6 +33,19 @@ describe('sampleDemoCloudCenter', () => {
 
     expect(center[0]).toBeGreaterThanOrEqual(DEMO_CLOUD_WRAP_MIN_X)
     expect(center[0]).toBeLessThanOrEqual(DEMO_CLOUD_WRAP_MAX_X)
+  })
+})
+
+describe('rotateXZ', () => {
+  it('keeps the point unchanged at zero rotation', () => {
+    expect(rotateXZ(8, -3, 0)).toEqual([8, -3])
+  })
+
+  it('rotates the point around the y axis in the xz plane', () => {
+    const [x, z] = rotateXZ(10, 0, Math.PI * 0.5)
+
+    expect(x).toBeCloseTo(0, 5)
+    expect(z).toBeCloseTo(10, 5)
   })
 })
 

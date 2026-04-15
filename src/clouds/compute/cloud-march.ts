@@ -132,6 +132,20 @@ export class CloudMarcher {
     const motionAmount = float(this._uniforms.demoMotion)
     const cloudWrapSpan = DEMO_CLOUD_WRAP_MAX_X - DEMO_CLOUD_WRAP_MIN_X
 
+    const rotateLocalPositionXZ = (
+      localPosition: ReturnType<typeof vec3>,
+      yaw: ReturnType<typeof float>
+    ) => {
+      const cosYaw = cos(yaw).toVar()
+      const sinYaw = sin(yaw).toVar()
+
+      return vec3(
+        localPosition.x.mul(cosYaw).add(localPosition.z.mul(sinYaw)),
+        localPosition.y,
+        localPosition.z.mul(cosYaw).sub(localPosition.x.mul(sinYaw))
+      )
+    }
+
     const sampleDemoCloudCenter = (
       time: ReturnType<typeof float>,
       cloud: (typeof PROCEDURAL_DEMO_CLOUDS)[number]
@@ -221,7 +235,13 @@ export class CloudMarcher {
           .sub(cloudCenter)
           .div(cloud.scale)
           .toVar()
-        const cloudSdf = sampleLocalCloudSdf({ localPosition })
+        const rotatedLocalPosition = rotateLocalPositionXZ(
+          localPosition,
+          float(-cloud.yaw)
+        ).toVar()
+        const cloudSdf = sampleLocalCloudSdf({
+          localPosition: rotatedLocalPosition,
+        })
           .mul(cloud.scale)
           .toVar()
 
@@ -237,6 +257,7 @@ export class CloudMarcher {
         cloudCenter: ReturnType<typeof vec3>
         cloudNoiseOffset: ReturnType<typeof vec3>
         cloudScale: ReturnType<typeof float>
+        cloudYaw: ReturnType<typeof float>
         worldPosition: ReturnType<typeof vec3>
       },
       ReturnType<typeof float>
@@ -246,13 +267,20 @@ export class CloudMarcher {
         cloudCenter,
         cloudNoiseOffset,
         cloudScale,
+        cloudYaw,
         worldPosition,
       }) => {
         const localPosition = worldPosition
           .sub(cloudCenter)
           .div(cloudScale)
           .toVar()
-        const cloudSdf = sampleLocalCloudSdf({ localPosition })
+        const rotatedLocalPosition = rotateLocalPositionXZ(
+          localPosition,
+          cloudYaw.negate()
+        ).toVar()
+        const cloudSdf = sampleLocalCloudSdf({
+          localPosition: rotatedLocalPosition,
+        })
           .mul(cloudScale)
           .toVar()
         const cloud = float(0.0).toVar()
@@ -264,7 +292,9 @@ export class CloudMarcher {
         const baseShapeSaturated = sqrt(
           float(2.0).sub(densityT).mul(densityT)
         ).toVar()
-        const localHeight = localPosition.y.div(CLOUD_WORLD_HALF_SIZE).toVar()
+        const localHeight = rotatedLocalPosition.y
+          .div(CLOUD_WORLD_HALF_SIZE)
+          .toVar()
         const bottomFade = smoothstep(
           CLOUD_BOTTOM_FADE_START,
           CLOUD_BOTTOM_FADE_END,
@@ -282,7 +312,7 @@ export class CloudMarcher {
           .toVar()
 
         If(baseShape.greaterThan(0.0), () => {
-          const samplePos = localPosition.add(cloudNoiseOffset).toVar()
+          const samplePos = rotatedLocalPosition.add(cloudNoiseOffset).toVar()
           const perlinWorleySample = samplePerlinWorleyNoise({
             position: samplePos.mul(0.4),
           }).toVar()
@@ -352,10 +382,17 @@ export class CloudMarcher {
             cloud.noiseOffset[2]
           ),
           cloudScale: float(cloud.scale),
+          cloudYaw: float(cloud.yaw),
           worldPosition,
         }).toVar()
 
-        sceneCloud.assign(max(sceneCloud, cloudExtinction))
+        sceneCloud.assign(
+          float(1.0)
+            .sub(
+              float(1.0).sub(sceneCloud).mul(float(1.0).sub(cloudExtinction))
+            )
+            .saturate()
+        )
       }
 
       return sceneCloud
