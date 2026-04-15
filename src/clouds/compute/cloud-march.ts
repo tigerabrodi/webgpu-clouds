@@ -1,4 +1,16 @@
-import { CLOUD_WORLD_HALF_SIZE } from '@/clouds/shaders/cloud-shape'
+import {
+  CLOUD_BOTTOM_FADE_END,
+  CLOUD_BOTTOM_FADE_START,
+  CLOUD_TOP_FADE_END,
+  CLOUD_TOP_FADE_START,
+  CLOUD_WORLD_HALF_SIZE,
+} from '@/clouds/shaders/cloud-shape'
+import {
+  DEMO_CLOUD_WRAP_MAX_X,
+  DEMO_CLOUD_WRAP_MIN_X,
+  PROCEDURAL_DEMO_BOUNDS,
+  PROCEDURAL_DEMO_CLOUDS,
+} from '@/clouds/shaders/demo'
 import type { CloudUniforms } from '@/clouds/uniforms'
 import {
   Break,
@@ -6,6 +18,7 @@ import {
   Fn,
   If,
   Loop,
+  cos,
   cross,
   dot,
   exp,
@@ -105,9 +118,50 @@ export class CloudMarcher {
     const outputWidthNode = uint(outputWidth)
     const outputHeightNode = uint(outputHeight)
     const outputResolution = vec2(outputWidth, outputHeight)
-    const cloudBoundsMin = vec3(-CLOUD_WORLD_HALF_SIZE)
-    const cloudBoundsMax = vec3(CLOUD_WORLD_HALF_SIZE)
+    const cloudBoundsMin = vec3(
+      PROCEDURAL_DEMO_BOUNDS.min[0],
+      PROCEDURAL_DEMO_BOUNDS.min[1],
+      PROCEDURAL_DEMO_BOUNDS.min[2]
+    )
+    const cloudBoundsMax = vec3(
+      PROCEDURAL_DEMO_BOUNDS.max[0],
+      PROCEDURAL_DEMO_BOUNDS.max[1],
+      PROCEDURAL_DEMO_BOUNDS.max[2]
+    )
     const extinctionColor = vec3(0.8, 0.8, 1.0)
+    const motionAmount = float(this._uniforms.demoMotion)
+    const cloudWrapSpan = DEMO_CLOUD_WRAP_MAX_X - DEMO_CLOUD_WRAP_MIN_X
+
+    const sampleDemoCloudCenter = (
+      time: ReturnType<typeof float>,
+      cloud: (typeof PROCEDURAL_DEMO_CLOUDS)[number]
+    ) => {
+      const motionTime = time.mul(motionAmount).toVar()
+      const bobTime = time.mul(cloud.speed).toVar()
+      const wrappedX = fract(
+        float(cloud.anchor[0])
+          .add(motionTime.mul(cloud.velocityX))
+          .sub(DEMO_CLOUD_WRAP_MIN_X)
+          .div(cloudWrapSpan)
+      )
+        .mul(cloudWrapSpan)
+        .add(DEMO_CLOUD_WRAP_MIN_X)
+        .toVar()
+
+      return vec3(
+        wrappedX,
+        float(cloud.anchor[1]).add(
+          sin(bobTime.mul(0.7).add(cloud.phase))
+            .mul(cloud.bob[0])
+            .mul(motionAmount)
+        ),
+        float(cloud.anchor[2]).add(
+          cos(bobTime.mul(0.6).add(cloud.phase * 1.17))
+            .mul(cloud.bob[1])
+            .mul(motionAmount)
+        )
+      )
+    }
 
     const samplePerlinWorleyNoise = Fn<
       {
@@ -124,17 +178,17 @@ export class CloudMarcher {
       return texture3D(this._noiseTexture).sample(coord)
     })
 
-    const sampleCloudSdf = Fn<
+    const sampleLocalCloudSdf = Fn<
       {
-        worldPosition: ReturnType<typeof vec3>
+        localPosition: ReturnType<typeof vec3>
       },
       ReturnType<typeof float>
-    >(({ worldPosition }) => {
-      const uv = worldPosition
+    >(({ localPosition }) => {
+      const uv = localPosition
         .div(CLOUD_WORLD_HALF_SIZE * 2.0)
         .add(0.5)
         .toVar()
-      const sdf = float(CLOUD_WORLD_HALF_SIZE).toVar()
+      const sdf = float(CLOUD_WORLD_HALF_SIZE * 2.4).toVar()
 
       If(
         uv.x
@@ -152,7 +206,132 @@ export class CloudMarcher {
       return sdf
     })
 
-    const sampleCloudExtinction = Fn<
+    const sampleSceneCloudSdf = Fn<
+      {
+        currentTime: ReturnType<typeof float>
+        worldPosition: ReturnType<typeof vec3>
+      },
+      ReturnType<typeof float>
+    >(({ currentTime, worldPosition }) => {
+      const sceneSdf = float(CLOUD_WORLD_HALF_SIZE * 3.0).toVar()
+
+      for (const cloud of PROCEDURAL_DEMO_CLOUDS) {
+        const cloudCenter = sampleDemoCloudCenter(currentTime, cloud).toVar()
+        const localPosition = worldPosition
+          .sub(cloudCenter)
+          .div(cloud.scale)
+          .toVar()
+        const cloudSdf = sampleLocalCloudSdf({ localPosition })
+          .mul(cloud.scale)
+          .toVar()
+
+        sceneSdf.assign(min(sceneSdf, cloudSdf))
+      }
+
+      return sceneSdf
+    })
+
+    const sampleSingleCloudExtinction = Fn<
+      {
+        cameraOrigin: ReturnType<typeof vec3>
+        cloudCenter: ReturnType<typeof vec3>
+        cloudNoiseOffset: ReturnType<typeof vec3>
+        cloudScale: ReturnType<typeof float>
+        worldPosition: ReturnType<typeof vec3>
+      },
+      ReturnType<typeof float>
+    >(
+      ({
+        cameraOrigin,
+        cloudCenter,
+        cloudNoiseOffset,
+        cloudScale,
+        worldPosition,
+      }) => {
+        const localPosition = worldPosition
+          .sub(cloudCenter)
+          .div(cloudScale)
+          .toVar()
+        const cloudSdf = sampleLocalCloudSdf({ localPosition })
+          .mul(cloudScale)
+          .toVar()
+        const cloud = float(0.0).toVar()
+        const densityScale = float(this._uniforms.cloudDensity)
+          .mul(0.76)
+          .toVar()
+
+        const densityT = cloudSdf.negate().div(CLOUD_FALLOFF).saturate().toVar()
+        const baseShapeSaturated = sqrt(
+          float(2.0).sub(densityT).mul(densityT)
+        ).toVar()
+        const localHeight = localPosition.y.div(CLOUD_WORLD_HALF_SIZE).toVar()
+        const bottomFade = smoothstep(
+          CLOUD_BOTTOM_FADE_START,
+          CLOUD_BOTTOM_FADE_END,
+          localHeight
+        ).toVar()
+        const topFade = float(1.0)
+          .sub(
+            smoothstep(CLOUD_TOP_FADE_START, CLOUD_TOP_FADE_END, localHeight)
+          )
+          .toVar()
+        const baseShape = baseShapeSaturated
+          .mul(bottomFade)
+          .mul(topFade)
+          .mul(0.92)
+          .toVar()
+
+        If(baseShape.greaterThan(0.0), () => {
+          const samplePos = localPosition.add(cloudNoiseOffset).toVar()
+          const perlinWorleySample = samplePerlinWorleyNoise({
+            position: samplePos.mul(0.4),
+          }).toVar()
+          const shapedCloud = baseShape
+            .sub(float(CLOUD_BASE_STRENGTH).mul(perlinWorleySample.x))
+            .div(
+              float(1.0).sub(
+                float(CLOUD_BASE_STRENGTH).mul(perlinWorleySample.x)
+              )
+            )
+            .saturate()
+            .toVar()
+
+          cloud.assign(shapedCloud)
+
+          If(cloud.greaterThan(0.0), () => {
+            const distanceToSample = length(
+              worldPosition.sub(cameraOrigin)
+            ).toVar()
+            const detailDropout = smoothstep(
+              1000.0,
+              800.0,
+              distanceToSample
+            ).toVar()
+
+            If(detailDropout.greaterThan(0.0), () => {
+              const detailNoise = samplePerlinWorleyNoise({
+                position: samplePos.mul(1.8),
+              }).g.toVar()
+              const detailThreshold = float(CLOUD_DETAIL_STRENGTH)
+                .mul(detailDropout)
+                .mul(detailNoise)
+                .toVar()
+
+              cloud.assign(
+                cloud
+                  .sub(detailThreshold)
+                  .div(float(1.0).sub(detailThreshold))
+                  .saturate()
+              )
+            })
+          })
+        })
+
+        return cloud.mul(densityScale)
+      }
+    )
+
+    const sampleSceneCloudExtinction = Fn<
       {
         cameraOrigin: ReturnType<typeof vec3>
         currentTime: ReturnType<typeof float>
@@ -160,70 +339,26 @@ export class CloudMarcher {
       },
       ReturnType<typeof float>
     >(({ cameraOrigin, currentTime, worldPosition }) => {
-      const cloudSdf = sampleCloudSdf({ worldPosition }).toVar()
-      const cloud = float(0.0).toVar()
-      const densityScale = float(this._uniforms.cloudDensity).mul(0.72).toVar()
+      const sceneCloud = float(0.0).toVar()
 
-      const densityT = cloudSdf.negate().div(CLOUD_FALLOFF).saturate().toVar()
-      const baseShapeSaturated = sqrt(float(2.0).sub(densityT).mul(densityT))
-        .mul(0.85)
-        .toVar()
-
-      If(baseShapeSaturated.greaterThan(0.0), () => {
-        const samplePos = worldPosition
-          .add(vec3(currentTime.mul(-3.0), 0.0, currentTime.mul(1.5)))
-          .toVar()
-        const perlinWorleySample = samplePerlinWorleyNoise({
-          position: samplePos.mul(0.4),
+      for (const cloud of PROCEDURAL_DEMO_CLOUDS) {
+        const cloudCenter = sampleDemoCloudCenter(currentTime, cloud).toVar()
+        const cloudExtinction = sampleSingleCloudExtinction({
+          cameraOrigin,
+          cloudCenter,
+          cloudNoiseOffset: vec3(
+            cloud.noiseOffset[0],
+            cloud.noiseOffset[1],
+            cloud.noiseOffset[2]
+          ),
+          cloudScale: float(cloud.scale),
+          worldPosition,
         }).toVar()
-        const shapedCloud = baseShapeSaturated
-          .sub(float(CLOUD_BASE_STRENGTH).mul(perlinWorleySample.x))
-          .div(
-            float(1.0).sub(float(CLOUD_BASE_STRENGTH).mul(perlinWorleySample.x))
-          )
-          .saturate()
-          .toVar()
 
-        cloud.assign(shapedCloud)
+        sceneCloud.assign(max(sceneCloud, cloudExtinction))
+      }
 
-        If(cloud.greaterThan(0.0), () => {
-          const distanceToSample = length(
-            worldPosition.sub(cameraOrigin)
-          ).toVar()
-          const detailDropout = smoothstep(
-            1000.0,
-            800.0,
-            distanceToSample
-          ).toVar()
-
-          If(detailDropout.greaterThan(0.0), () => {
-            samplePos.addAssign(
-              vec3(
-                currentTime.mul(0.04),
-                currentTime.mul(0.03),
-                currentTime.mul(0.02)
-              )
-            )
-
-            const detailNoise = samplePerlinWorleyNoise({
-              position: samplePos.mul(1.8),
-            }).g.toVar()
-            const detailThreshold = float(CLOUD_DETAIL_STRENGTH)
-              .mul(detailDropout)
-              .mul(detailNoise)
-              .toVar()
-
-            cloud.assign(
-              cloud
-                .sub(detailThreshold)
-                .div(float(1.0).sub(detailThreshold))
-                .saturate()
-            )
-          })
-        })
-      })
-
-      return cloud.mul(densityScale)
+      return sceneCloud
     })
 
     const henyeyGreenstein = Fn<
@@ -330,7 +465,7 @@ export class CloudMarcher {
               .toVar()
 
             lightRayDensity.addAssign(
-              sampleCloudExtinction({
+              sampleSceneCloudExtinction({
                 cameraOrigin,
                 currentTime,
                 worldPosition: lightSamplePos,
@@ -376,10 +511,8 @@ export class CloudMarcher {
           const sunDirection = vec3(this._uniforms.lightDirection)
             .normalize()
             .toVar()
-          const cameraOrigin = vec3(172.0, 48.0, -158.0).toVar()
-          const rayLookAt = vec3(0.0, 12.0, 0.0)
-            .add(sunDirection.mul(18.0))
-            .toVar()
+          const cameraOrigin = vec3(118.0, 96.0, -520.0).toVar()
+          const rayLookAt = vec3(208.0, 34.0, 18.0).toVar()
           const forward = rayLookAt.sub(cameraOrigin).normalize().toVar()
           const right = cross(forward, vec3(0.0, 1.0, 0.0))
             .normalize()
@@ -393,7 +526,7 @@ export class CloudMarcher {
           const cameraDirection = right
             .mul(rayCoord.x)
             .add(up.mul(rayCoord.y))
-            .add(forward.mul(2.0))
+            .add(forward.mul(1.46))
             .normalize()
             .toVar()
 
@@ -451,7 +584,8 @@ export class CloudMarcher {
                 const samplePos = cameraOrigin
                   .add(cameraDirection.mul(distTravelled))
                   .toVar()
-                const cloudMapSdfSample = sampleCloudSdf({
+                const cloudMapSdfSample = sampleSceneCloudSdf({
+                  currentTime,
                   worldPosition: samplePos,
                 }).toVar()
                 const currentStepLength = max(
@@ -475,7 +609,7 @@ export class CloudMarcher {
                   If(cloudMapSdfSample.lessThan(0.0), () => {
                     hqMarcherCountdown.assign(CLOUD_STEPS_MIN)
 
-                    const extinction = sampleCloudExtinction({
+                    const extinction = sampleSceneCloudExtinction({
                       cameraOrigin,
                       currentTime,
                       worldPosition: samplePos,

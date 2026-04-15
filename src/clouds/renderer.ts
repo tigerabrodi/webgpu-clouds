@@ -2,12 +2,25 @@ import { CloudComposite } from '@/clouds/composite'
 import { CloudMarcher } from '@/clouds/compute/cloud-march'
 import { NoiseGenerator } from '@/clouds/compute/noise-generator'
 import { SdfGenerator } from '@/clouds/compute/sdf-generator'
+import {
+  PROCEDURAL_DEMO_CLOUDS,
+  sampleDemoCloudCenter,
+  sampleDemoSunDirection,
+} from '@/clouds/shaders/demo'
 import { type CloudUniforms, createUniforms } from '@/clouds/uniforms'
 import * as THREE from 'three/webgpu'
 
 interface CloudDebugHandle {
   getState: () => {
     cloudDensity: number
+    cloudCenters: Array<{
+      index: number
+      scale: number
+      x: number
+      y: number
+      z: number
+    }>
+    demoMotion: number
     frame: number
     resolution: { height: number; width: number }
     sunHeight: number
@@ -15,6 +28,7 @@ interface CloudDebugHandle {
     time: number
   }
   setCloudDensity: (value: number) => void
+  setDemoMotion: (value: number) => void
   setSunDirection: (horizontal: number, height: number) => void
 }
 
@@ -37,6 +51,7 @@ export class CloudRenderer {
   private debugHandle: CloudDebugHandle | null = null
   private readonly debugState = {
     cloudDensity: 0.74,
+    demoMotion: 1,
     sunHeight: 0.32,
     sunHorizontal: -0.42,
   }
@@ -84,10 +99,8 @@ export class CloudRenderer {
     this.timer.connect(document)
     this.timer.reset()
     this.setCloudDensity(this.debugState.cloudDensity)
-    this.setSunDirection(
-      this.debugState.sunHorizontal,
-      this.debugState.sunHeight
-    )
+    this.setDemoMotion(this.debugState.demoMotion)
+    this.applySunDirection(0)
     this.attachDebugHandle()
 
     window.addEventListener('resize', this.onResize)
@@ -109,6 +122,7 @@ export class CloudRenderer {
     this.timer.update(timestamp)
     this.uniforms.time.value = this.timer.getElapsed()
     this.uniforms.frame.value += 1
+    this.applySunDirection(this.uniforms.time.value)
 
     this.cloudMarcher.compute()
     this.renderer.render(this.composite.scene, this.composite.camera)
@@ -133,13 +147,20 @@ export class CloudRenderer {
     this.uniforms.cloudDensity.value = this.debugState.cloudDensity
   }
 
+  setDemoMotion(value: number): void {
+    this.debugState.demoMotion = THREE.MathUtils.clamp(value, 0, 1)
+
+    if (!this.uniforms) return
+
+    this.uniforms.demoMotion.value = this.debugState.demoMotion
+    this.applySunDirection(this.uniforms.time.value)
+  }
+
   setSunDirection(horizontal: number, height: number): void {
     this.debugState.sunHorizontal = horizontal
     this.debugState.sunHeight = height
 
-    if (!this.uniforms) return
-
-    this.uniforms.lightDirection.value.set(horizontal, height, 1.0).normalize()
+    this.applySunDirection(this.uniforms?.time.value ?? 0)
   }
 
   getDebugState(): CloudDebugHandle['getState'] extends () => infer T
@@ -149,6 +170,22 @@ export class CloudRenderer {
 
     return {
       cloudDensity: this.debugState.cloudDensity,
+      cloudCenters: PROCEDURAL_DEMO_CLOUDS.map((cloud, index) => {
+        const center = sampleDemoCloudCenter(
+          cloud,
+          this.uniforms?.time.value ?? 0,
+          this.debugState.demoMotion
+        )
+
+        return {
+          index,
+          scale: cloud.scale,
+          x: center[0],
+          y: center[1],
+          z: center[2],
+        }
+      }),
+      demoMotion: this.debugState.demoMotion,
       frame: this.uniforms?.frame.value ?? 0,
       resolution: {
         height: resolution?.y ?? this.container.clientHeight,
@@ -164,10 +201,28 @@ export class CloudRenderer {
     this.debugHandle = {
       getState: () => this.getDebugState(),
       setCloudDensity: (value) => this.setCloudDensity(value),
+      setDemoMotion: (value) => this.setDemoMotion(value),
       setSunDirection: (horizontal, height) =>
         this.setSunDirection(horizontal, height),
     }
     window.__cloudsDebug = this.debugHandle
+  }
+
+  private applySunDirection(time: number): void {
+    if (!this.uniforms) return
+
+    const direction = sampleDemoSunDirection(
+      this.debugState.sunHorizontal,
+      this.debugState.sunHeight,
+      time,
+      this.debugState.demoMotion
+    )
+
+    this.uniforms.lightDirection.value.set(
+      direction[0],
+      direction[1],
+      direction[2]
+    )
   }
 
   dispose(): void {

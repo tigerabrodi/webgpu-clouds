@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { sdCutSphere, sdfBox, sdfSphere } from '@/clouds/shaders/sdf'
+import { sdCutSphere, sdfBox, sdfSphere, smoothMin } from '@/clouds/shaders/sdf'
 
 describe('SDF primitives', () => {
   describe('sdfSphere', () => {
@@ -41,6 +41,16 @@ describe('SDF primitives', () => {
 
     it('returns negative inside the rounded body', () => {
       expect(sdCutSphere(0, 0, 0, 10, -4)).toBeLessThan(0)
+    })
+  })
+
+  describe('smoothMin', () => {
+    it('matches the hard minimum when the values are far apart', () => {
+      expect(smoothMin(-12, 8, 6)).toBeCloseTo(-12, 5)
+    })
+
+    it('softens the join when the values are close', () => {
+      expect(smoothMin(-3.2, -2.9, 10)).toBeLessThan(Math.min(-3.2, -2.9))
     })
   })
 })

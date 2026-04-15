@@ -4,6 +4,8 @@
 
 Yes. This is still WebGPU powered.
 
+If you want the file level map for the volumetric system. read `volumetric-clouds-reference.md` first.
+
 The current cloud path is not a fake CPU render.
 
 It is not a fallback canvas trick.

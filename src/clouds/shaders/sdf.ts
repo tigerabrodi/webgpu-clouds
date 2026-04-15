@@ -54,3 +54,12 @@ export function sdCutSphere(
 
   return Math.sqrt(dx * dx + dy * dy)
 }
+
+export function smoothMin(a: number, b: number, k: number): number {
+  if (k <= 0) {
+    return Math.min(a, b)
+  }
+
+  const h = Math.max(k - Math.abs(a - b), 0) / k
+  return Math.min(a, b) - h * h * h * k * (1 / 6)
+}

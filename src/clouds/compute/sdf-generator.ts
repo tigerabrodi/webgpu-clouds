@@ -1,30 +1,19 @@
 import {
-  CLOUD_MAIN_CUT_HEIGHT,
-  CLOUD_MAIN_RADIUS,
-  CLOUD_REAR_CUT_HEIGHT,
-  CLOUD_REAR_OFFSET_X,
-  CLOUD_REAR_OFFSET_Y,
-  CLOUD_REAR_OFFSET_Z,
-  CLOUD_REAR_RADIUS,
-  CLOUD_SIDE_CUT_HEIGHT,
-  CLOUD_SIDE_OFFSET_X,
-  CLOUD_SIDE_OFFSET_Y,
-  CLOUD_SIDE_OFFSET_Z,
-  CLOUD_SIDE_RADIUS,
+  CLOUD_LOBES,
+  CLOUD_SHAPE_BLEND_RADIUS,
   CLOUD_WORLD_HALF_SIZE,
 } from '@/clouds/shaders/cloud-shape'
 import {
   Fn,
-  If,
+  abs,
   float,
   globalId,
   length,
   max,
   min,
-  sqrt,
+  pow,
   textureStore,
   uvec3,
-  vec2,
   vec3,
   vec4,
 } from 'three/tsl'
@@ -74,35 +63,24 @@ export class SdfGenerator {
     const width = float(SdfGenerator.WIDTH - 1)
     const height = float(SdfGenerator.HEIGHT - 1)
     const depth = float(SdfGenerator.DEPTH - 1)
+    const [firstLobe, ...remainingLobes] = CLOUD_LOBES
 
-    const sdCutSphere = Fn<
+    const smoothMinNode = Fn<
       {
-        cutHeight: ReturnType<typeof float>
-        position: ReturnType<typeof vec3>
-        radius: ReturnType<typeof float>
+        a: ReturnType<typeof float>
+        b: ReturnType<typeof float>
+        k: ReturnType<typeof float>
       },
       ReturnType<typeof float>
-    >(({ cutHeight, position, radius }) => {
-      const w = sqrt(radius.mul(radius).sub(cutHeight.mul(cutHeight))).toVar()
-      const qx = length(vec2(position.x, position.z)).toVar()
-      const qy = float(position.y).toVar()
-      const s = max(
-        cutHeight
-          .sub(radius)
-          .mul(qx)
-          .mul(qx)
-          .add(w.mul(w).mul(cutHeight.add(radius).sub(float(2.0).mul(qy)))),
-        cutHeight.mul(qx).sub(w.mul(qy))
-      ).toVar()
-      const sdf = length(vec2(qx.sub(w), qy.sub(cutHeight))).toVar()
-
-      If(s.lessThan(0.0), () => {
-        sdf.assign(length(vec2(qx, qy)).sub(radius))
-      }).ElseIf(qx.lessThan(w), () => {
-        sdf.assign(cutHeight.sub(qy))
-      })
-
-      return sdf
+    >(({ a, b, k }) => {
+      const h = max(k.sub(abs(a.sub(b))), 0.0)
+        .div(k)
+        .toVar()
+      return min(a, b).sub(
+        pow(h, 3)
+          .mul(k)
+          .mul(1 / 6)
+      )
     })
 
     const sampleCloudShape = Fn<
@@ -111,27 +89,31 @@ export class SdfGenerator {
       },
       ReturnType<typeof float>
     >(({ position }) => {
-      const center = sdCutSphere({
-        cutHeight: float(CLOUD_MAIN_CUT_HEIGHT),
-        position,
-        radius: float(CLOUD_MAIN_RADIUS),
-      }).toVar()
-      const right = sdCutSphere({
-        cutHeight: float(CLOUD_SIDE_CUT_HEIGHT),
-        position: position.sub(
-          vec3(CLOUD_SIDE_OFFSET_X, CLOUD_SIDE_OFFSET_Y, CLOUD_SIDE_OFFSET_Z)
-        ),
-        radius: float(CLOUD_SIDE_RADIUS),
-      }).toVar()
-      const left = sdCutSphere({
-        cutHeight: float(CLOUD_REAR_CUT_HEIGHT),
-        position: position.sub(
-          vec3(CLOUD_REAR_OFFSET_X, CLOUD_REAR_OFFSET_Y, CLOUD_REAR_OFFSET_Z)
-        ),
-        radius: float(CLOUD_REAR_RADIUS),
-      }).toVar()
+      const sdfValue = length(
+        position.sub(
+          vec3(firstLobe.offset[0], firstLobe.offset[1], firstLobe.offset[2])
+        )
+      )
+        .sub(firstLobe.radius)
+        .toVar()
 
-      return min(center, min(right, left))
+      for (const lobe of remainingLobes) {
+        const lobeSdf = length(
+          position.sub(vec3(lobe.offset[0], lobe.offset[1], lobe.offset[2]))
+        )
+          .sub(lobe.radius)
+          .toVar()
+
+        sdfValue.assign(
+          smoothMinNode({
+            a: sdfValue,
+            b: lobeSdf,
+            k: float(CLOUD_SHAPE_BLEND_RADIUS),
+          })
+        )
+      }
+
+      return sdfValue
     })
 
     const fillTexture = Fn(() => {

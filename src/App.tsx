@@ -3,6 +3,7 @@ import { CloudRenderer } from '@/clouds/renderer'
 
 const INITIAL_CONTROLS = {
   cloudDensity: 0.74,
+  demoMotion: 1,
   sunHeight: 0.32,
   sunHorizontal: -0.42,
 }
@@ -31,6 +32,7 @@ export function App() {
     if (!renderer) return
 
     renderer.setCloudDensity(controls.cloudDensity)
+    renderer.setDemoMotion(controls.demoMotion)
     renderer.setSunDirection(controls.sunHorizontal, controls.sunHeight)
   }, [controls])
 
@@ -57,11 +59,12 @@ export function App() {
         </p>
 
         <h1 className="mt-3 text-2xl font-semibold tracking-tight text-white/95">
-          Ray march preview.
+          Procedural cloud demo.
         </h1>
 
         <p className="mt-2 text-sm leading-6 text-white/70">
-          This panel drives the live cloud march and the sun direction.
+          This panel drives the live cloud march. drifting cloud cluster. and
+          moving sun.
         </p>
 
         <div className="mt-5 space-y-4">
@@ -81,6 +84,25 @@ export function App() {
               step="0.01"
               value={controls.cloudDensity}
               onChange={updateControl('cloudDensity')}
+            />
+          </label>
+
+          <label className="block">
+            <div className="mb-2 flex items-center justify-between text-sm text-white/75">
+              <span>Demo motion.</span>
+              <span className="text-white/45">
+                {controls.demoMotion.toFixed(2)}
+              </span>
+            </div>
+
+            <input
+              className="w-full accent-emerald-300"
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              value={controls.demoMotion}
+              onChange={updateControl('demoMotion')}
             />
           </label>
 
